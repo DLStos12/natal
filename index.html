@@ -121,7 +121,6 @@
       transform: none;
     }
 
-    /* Tela de resultado final (depois de revelar) */
     .resultado-final {
       display: none;
       text-align: center;
@@ -223,11 +222,6 @@
       text-align: center;
     }
 
-    .status span {
-      color: var(--text);
-      font-weight: 600;
-    }
-
     @keyframes fadeIn {
       from { opacity: 0; transform: translateY(8px); }
       to { opacity: 1; transform: translateY(0); }
@@ -284,16 +278,22 @@
       <details>
         <summary>Área do Administrador</summary>
         <div class="admin-content">
-          <button class="btn btn-reset" onclick="resetar()">🔄 Resetar tudo</button>
+          <button class="btn btn-reset" id="btnReset" onclick="resetar()">🔄 Resetar tudo</button>
         </div>
       </details>
     </div>
   </div>
 
-  <p class="footer">Os resultados são únicos, não se repetem e ficam fixos após o primeiro sorteio.</p>
+  <p class="footer">Os resultados são únicos, sincronizados na nuvem e não se repetem.</p>
 
   <script>
-    // Lista original de participantes
+    // ========================================================
+    // CONFIGURAÇÃO DO SUPABASE (COLE SUAS CHAVES AQUI)
+    // ========================================================
+    const SUPABASE_URL = "https://qlorfseujbzgoyarodfo.supabase.co"; // ex: https://abcdefgh.supabase.co
+    const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFsb3Jmc2V1amJ6Z295YXJvZGZvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODc4NDI5NjUsImV4cCI6MjEwMzQxODk2NX0.SR4Pgb1Lgibx98vfcya7q7l5bMf7-cOaYkzif7g7208"; // ex: eyJhbGciOiJIUzI1NiIs...
+
+    // Lista oficial de participantes
     const NOMES_ORIGINAIS = [
       "Sueli",
       "João",
@@ -318,7 +318,6 @@
     };
 
     const SENHA_ADMIN = "mysenha";
-    const STORAGE_KEY = "amigoSecreto_v4";
 
     // Normaliza o nome (minúsculo + remove acentos e espaços extras)
     function normalizar(nome) {
@@ -330,7 +329,7 @@
         .replace(/\s+/g, " ");
     }
 
-    // Fisher-Yates shuffle para garantir aleatoriedade real
+    // Fisher-Yates shuffle
     function embaralhar(array) {
       const arr = [...array];
       for (let i = arr.length - 1; i > 0; i--) {
@@ -340,7 +339,7 @@
       return arr;
     }
 
-    // Valida se um par (quem tira -> quem foi tirado) respeita todas as regras
+    // Valida se o par respeita as regras
     function parValido(quemTira, quemFoiTirado) {
       const normTira = normalizar(quemTira);
       const normTirado = normalizar(quemFoiTirado);
@@ -353,31 +352,7 @@
       return true;
     }
 
-    // Carrega o estado do localStorage
-    function carregarEstado() {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) {
-        return { sorteios: {}, distribuicaoCriada: false };
-      }
-
-      try {
-        const estado = JSON.parse(raw);
-        if (!estado.sorteios) estado.sorteios = {};
-        if (estado.distribuicaoCriada === undefined) {
-          estado.distribuicaoCriada = Object.keys(estado.sorteios).length === NOMES_ORIGINAIS.length;
-        }
-        return estado;
-      } catch (e) {
-        return { sorteios: {}, distribuicaoCriada: false };
-      }
-    }
-
-    // Salva o estado
-    function salvarEstado(estado) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(estado));
-    }
-
-    // Cria todos os pares de uma só vez respeitando todas as restrições
+    // Gera a distribuição completa válida
     function criarDistribuicao() {
       let sorteados;
       let tentativa = 0;
@@ -402,19 +377,70 @@
         sorteios[normalizar(nome)] = sorteados[indice];
       });
 
+      return sorteios;
+    }
+
+    // Cabeçalhos padrão da API REST do Supabase
+    function getHeaders() {
       return {
-        sorteios,
-        distribuicaoCriada: true
+        "apikey": SUPABASE_ANON_KEY,
+        "Authorization": `Bearer ${SUPABASE_ANON_KEY}`,
+        "Content-Type": "application/json",
+        "Prefer": "return=representation"
       };
     }
 
-    // Encontra o nome original a partir da versão digitada
+    // Busca o estado atual no Supabase
+    async function carregarEstadoNuvem() {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/amigo_secreto?id=eq.1&select=*`, {
+        method: "GET",
+        headers: getHeaders()
+      });
+
+      if (!res.ok) {
+        throw new Error("Erro ao conectar com o banco de dados.");
+      }
+
+      const dados = await res.json();
+      if (!dados || dados.length === 0) {
+        throw new Error("Registro inicial não encontrado no Supabase.");
+      }
+
+      return dados[0];
+    }
+
+    // Grava o sorteio no Supabase SOMENTE SE ainda não tiver sido criado (evita conflito simultâneo)
+    async function salvarDistribuicaoSeVazia(sorteios) {
+      const res = await fetch(
+        `${SUPABASE_URL}/rest/v1/amigo_secreto?id=eq.1&distribuicao_criada=eq.false`,
+        {
+          method: "PATCH",
+          headers: getHeaders(),
+          body: JSON.stringify({
+            sorteios: sorteios,
+            distribuicao_criada: true
+          })
+        }
+      );
+
+      if (!res.ok) {
+        throw new Error("Erro ao salvar o sorteio no banco.");
+      }
+
+      const atualizado = await res.json();
+      // Se outro celular salvou milissegundos antes, atualizado virá vazio e buscamos o oficial
+      if (atualizado && atualizado.length > 0) {
+        return atualizado[0];
+      }
+
+      return await carregarEstadoNuvem();
+    }
+
     function encontrarNomeOriginal(digitado) {
       const norm = normalizar(digitado);
       return NOMES_ORIGINAIS.find(n => normalizar(n) === norm) || null;
     }
 
-    // Informa que os resultados ficam fixos após a criação do sorteio
     function atualizarStatus() {
       const el = document.getElementById("status");
       if (el) {
@@ -422,7 +448,6 @@
       }
     }
 
-    // Mostra o resultado e, quando Camila digitar, também o resultado da Isabela
     function mostrarResultadoFinal(nomePessoa, nomeAmigo, nomeAmigoIsabela = null) {
       document.getElementById("area-formulario").classList.add("hidden");
       document.getElementById("subtitulo").classList.add("hidden");
@@ -443,14 +468,21 @@
       document.getElementById("resultadoFinal").classList.add("show");
     }
 
-    // Função principal de revelar
-    function revelar() {
+    // Função principal conectada ao Supabase
+    async function revelar() {
       const input = document.getElementById("nome");
+      const btn = document.getElementById("btnRevelar");
       const digitado = input.value.trim();
       const msgErro = document.getElementById("msgErro");
 
       msgErro.classList.remove("show");
       msgErro.textContent = "";
+
+      if (SUPABASE_URL.includes("COLE_SUA") || SUPABASE_ANON_KEY.includes("COLE_SUA")) {
+        msgErro.textContent = "Configure a URL e a chave do Supabase no código antes de usar.";
+        msgErro.classList.add("show");
+        return;
+      }
 
       if (!digitado) {
         msgErro.textContent = "Por favor, digite seu nome.";
@@ -473,35 +505,45 @@
         return;
       }
 
-      let estado = carregarEstado();
+      // Bloqueia o botão enquanto consulta o Supabase
+      btn.disabled = true;
+      btn.textContent = "Consultando...";
 
-      // Gera e salva uma distribuição completa na primeira consulta
-      if (!estado.distribuicaoCriada ||
-          NOMES_ORIGINAIS.some(nome => !estado.sorteios[normalizar(nome)])) {
-        estado = criarDistribuicao();
-        salvarEstado(estado);
-      }
+      try {
+        let estado = await carregarEstadoNuvem();
 
-      const chave = normalizar(nomeOriginal);
-      const amigo = estado.sorteios[chave];
+        // Se ainda não existe sorteio na nuvem, gera e grava agora
+        if (!estado.distribuicao_criada ||
+            !estado.sorteios ||
+            NOMES_ORIGINAIS.some(nome => !estado.sorteios[normalizar(nome)])) {
+          const novosSorteios = criarDistribuicao();
+          estado = await salvarDistribuicaoSeVazia(novosSorteios);
+        }
 
-      if (!amigo) {
-        msgErro.textContent = "Não foi possível encontrar seu resultado. Peça ao administrador para resetar o sorteio.";
+        const chave = normalizar(nomeOriginal);
+        const amigo = estado.sorteios[chave];
+
+        if (!amigo) {
+          throw new Error("Resultado não encontrado. Peça ao administrador para resetar.");
+        }
+
+        if (chave === normalizar("Camila")) {
+          const amigoIsabela = estado.sorteios[normalizar("Isabela")];
+          mostrarResultadoFinal(nomeOriginal, amigo, amigoIsabela);
+        } else {
+          mostrarResultadoFinal(nomeOriginal, amigo);
+        }
+      } catch (erro) {
+        msgErro.textContent = erro.message || "Erro de conexão. Verifique sua internet e tente novamente.";
         msgErro.classList.add("show");
-        return;
-      }
-
-      // Somente quando Camila digitar, revela também o resultado da Isabela
-      if (chave === normalizar("Camila")) {
-        const amigoIsabela = estado.sorteios[normalizar("Isabela")];
-        mostrarResultadoFinal(nomeOriginal, amigo, amigoIsabela);
-      } else {
-        mostrarResultadoFinal(nomeOriginal, amigo);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Revelar meu Amigo Secreto";
       }
     }
 
-    // Reset com senha (só ADM)
-    function resetar() {
+    // Reset no Supabase (só ADM)
+    async function resetar() {
       const senha = prompt("Digite a senha de administrador:");
       if (senha === null) return;
 
@@ -510,29 +552,49 @@
         return;
       }
 
-      if (!confirm("Tem certeza que deseja resetar TODOS os sorteios?\nIsso apagará tudo e voltará ao início.")) {
+      if (!confirm("Tem certeza que deseja resetar TODOS os sorteios na nuvem?\nIsso apagará o sorteio de todos os celulares.")) {
         return;
       }
 
-      localStorage.removeItem(STORAGE_KEY);
+      const btnReset = document.getElementById("btnReset");
+      btnReset.disabled = true;
+      btnReset.textContent = "Resetando...";
 
-      // Volta a tela para o estado inicial
-      document.getElementById("area-formulario").classList.remove("hidden");
-      document.getElementById("subtitulo").classList.remove("hidden");
-      document.getElementById("resultadoFinal").classList.remove("show");
-      document.getElementById("resultadoIsabela").classList.add("hidden");
-      document.getElementById("nome").value = "";
-      document.getElementById("msgErro").classList.remove("show");
+      try {
+        const res = await fetch(`${SUPABASE_URL}/rest/v1/amigo_secreto?id=eq.1`, {
+          method: "PATCH",
+          headers: getHeaders(),
+          body: JSON.stringify({
+            sorteios: {},
+            distribuicao_criada: false
+          })
+        });
 
-      atualizarStatus();
-      alert("Site resetado com sucesso!");
+        if (!res.ok) {
+          throw new Error("Não foi possível resetar no banco de dados.");
+        }
+
+        // Volta a tela para o estado inicial
+        document.getElementById("area-formulario").classList.remove("hidden");
+        document.getElementById("subtitulo").classList.remove("hidden");
+        document.getElementById("resultadoFinal").classList.remove("show");
+        document.getElementById("resultadoIsabela").classList.add("hidden");
+        document.getElementById("nome").value = "";
+        document.getElementById("msgErro").classList.remove("show");
+
+        atualizarStatus();
+        alert("Sorteio resetado com sucesso para todos os aparelhos!");
+      } catch (erro) {
+        alert(erro.message);
+      } finally {
+        btnReset.disabled = false;
+        btnReset.textContent = "🔄 Resetar tudo";
+      }
     }
 
-    // Inicialização
     document.addEventListener("DOMContentLoaded", () => {
       atualizarStatus();
 
-      // Enter também funciona
       document.getElementById("nome").addEventListener("keypress", (e) => {
         if (e.key === "Enter") revelar();
       });
