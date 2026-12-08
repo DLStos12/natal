@@ -159,22 +159,6 @@
       margin-bottom: 20px;
     }
 
-    .resultado-final .foto-amigo {
-      width: 160px;
-      height: 160px;
-      border-radius: 50%;
-      object-fit: cover;
-      border: 4px solid var(--success);
-      box-shadow: 0 8px 25px rgba(46, 204, 113, 0.25);
-      display: block;
-      margin: 0 auto;
-      background: #12121a;
-    }
-
-    .resultado-final .foto-amigo[src=""] {
-      display: none;
-    }
-
     .msg-erro {
       margin-top: 20px;
       padding: 14px;
@@ -288,13 +272,10 @@
       <div class="label-amigo" id="labelAmigo">Seu amigo secreto:</div>
       <div class="nome-amigo" id="nomeAmigo"></div>
 
-      <div id="resultadoDaniel" class="hidden">
-        <div class="label-amigo">Amigo secreto do Daniel:</div>
-        <div class="nome-amigo" id="nomeAmigoDaniel"></div>
+      <div id="resultadoIsabela" class="hidden">
+        <div class="label-amigo">Amigo secreto da Isabela:</div>
+        <div class="nome-amigo" id="nomeAmigoIsabela"></div>
       </div>
-
-      <!-- Foto do amigo secreto (opcional) -->
-      <img id="fotoAmigo" class="foto-amigo" src="" alt="Foto do amigo secreto">
     </div>
 
     <div class="status" id="status"></div>
@@ -314,41 +295,39 @@
   <script>
     // Lista original de participantes
     const NOMES_ORIGINAIS = [
+      "Sueli",
+      "João",
+      "Kevin",
+      "Giuli",
+      "João Gabriel",
       "Derick",
       "Paola",
-      "Reginaldo",
-      "Geziana",
-      "Vitória",
-      "Gabriel",
-      "Daniel"
+      "Francine",
+      "Gilson",
+      "Giovanna",
+      "Camila",
+      "Isabela",
+      "Sabrina",
+      "Eliabe"
     ];
 
-    // ============================================
-    // FOTOS DOS PARTICIPANTES
-    // Coloque aqui o link da imagem de cada pessoa
-    // Pode ser link do Google Drive, Imgur, ou qualquer URL pública
-    // Deixe vazio ("") se ainda não tiver a foto
-    // ============================================
-    const IMAGENS = {
-      "Derick":    "",   // ex: "https://i.imgur.com/xxxxxx.jpg"
-      "Paola":     "",
-      "Reginaldo": "",
-      "Geziana":   "",
-      "Vitória":   "",
-      "Gabriel":   "",
-      "Daniel":    ""
+    // Restrições específicas (quem não pode tirar quem)
+    const RESTRICOES = {
+      "derick": ["kevin", "giuli", "joao gabriel"],
+      "paola": ["kevin", "giuli", "joao gabriel", "francine"]
     };
 
     const SENHA_ADMIN = "mysenha";
-    const STORAGE_KEY = "amigoSecreto_v3"; // distribuição completa com sorteios sem repetição
+    const STORAGE_KEY = "amigoSecreto_v4";
 
-    // Normaliza o nome (minúsculo + remove acentos)
+    // Normaliza o nome (minúsculo + remove acentos e espaços extras)
     function normalizar(nome) {
       return nome
         .trim()
         .toLowerCase()
         .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "");
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/\s+/g, " ");
     }
 
     // Fisher-Yates shuffle para garantir aleatoriedade real
@@ -359,6 +338,19 @@
         [arr[i], arr[j]] = [arr[j], arr[i]];
       }
       return arr;
+    }
+
+    // Valida se um par (quem tira -> quem foi tirado) respeita todas as regras
+    function parValido(quemTira, quemFoiTirado) {
+      const normTira = normalizar(quemTira);
+      const normTirado = normalizar(quemFoiTirado);
+
+      if (normTira === normTirado) return false;
+
+      const bloqueados = RESTRICOES[normTira] || [];
+      if (bloqueados.includes(normTirado)) return false;
+
+      return true;
     }
 
     // Carrega o estado do localStorage
@@ -385,8 +377,7 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify(estado));
     }
 
-    // Cria todos os pares de uma só vez: ninguém tira a si mesmo
-    // e cada participante aparece como amigo secreto exatamente uma vez.
+    // Cria todos os pares de uma só vez respeitando todas as restrições
     function criarDistribuicao() {
       let sorteados;
       let tentativa = 0;
@@ -395,13 +386,13 @@
         sorteados = embaralhar(NOMES_ORIGINAIS);
         tentativa++;
       } while (
-        sorteados.some((nome, indice) =>
-          normalizar(nome) === normalizar(NOMES_ORIGINAIS[indice])
-        ) && tentativa < 10000
+        sorteados.some((nomeSorteado, indice) =>
+          !parValido(NOMES_ORIGINAIS[indice], nomeSorteado)
+        ) && tentativa < 50000
       );
 
-      if (sorteados.some((nome, indice) =>
-        normalizar(nome) === normalizar(NOMES_ORIGINAIS[indice])
+      if (sorteados.some((nomeSorteado, indice) =>
+        !parValido(NOMES_ORIGINAIS[indice], nomeSorteado)
       )) {
         throw new Error("Não foi possível criar uma distribuição válida.");
       }
@@ -423,7 +414,7 @@
       return NOMES_ORIGINAIS.find(n => normalizar(n) === norm) || null;
     }
 
-    // Informa que os resultados ficam fixos após a criação do sorteio.
+    // Informa que os resultados ficam fixos após a criação do sorteio
     function atualizarStatus() {
       const el = document.getElementById("status");
       if (el) {
@@ -431,29 +422,23 @@
       }
     }
 
-    // Mostra o resultado e, quando Geziana digitar, também o resultado do Daniel.
-    function mostrarResultadoFinal(nomePessoa, nomeAmigo, nomeAmigoDaniel = null) {
+    // Mostra o resultado e, quando Camila digitar, também o resultado da Isabela
+    function mostrarResultadoFinal(nomePessoa, nomeAmigo, nomeAmigoIsabela = null) {
       document.getElementById("area-formulario").classList.add("hidden");
       document.getElementById("subtitulo").classList.add("hidden");
 
       document.getElementById("nomePessoa").textContent = nomePessoa;
       document.getElementById("nomeAmigo").textContent = nomeAmigo;
 
-      const blocoDaniel = document.getElementById("resultadoDaniel");
-      if (nomeAmigoDaniel) {
-        document.getElementById("labelAmigo").textContent = "Amigo secreto da Geziana:";
-        document.getElementById("nomeAmigoDaniel").textContent = nomeAmigoDaniel;
-        blocoDaniel.classList.remove("hidden");
+      const blocoIsabela = document.getElementById("resultadoIsabela");
+      if (nomeAmigoIsabela) {
+        document.getElementById("labelAmigo").textContent = "Amigo secreto da Camila:";
+        document.getElementById("nomeAmigoIsabela").textContent = nomeAmigoIsabela;
+        blocoIsabela.classList.remove("hidden");
       } else {
         document.getElementById("labelAmigo").textContent = "Seu amigo secreto:";
-        blocoDaniel.classList.add("hidden");
+        blocoIsabela.classList.add("hidden");
       }
-
-      const foto = document.getElementById("fotoAmigo");
-      const urlFoto = IMAGENS[nomeAmigo] || "";
-      foto.src = urlFoto;
-      foto.alt = `Foto de ${nomeAmigo}`;
-      foto.style.display = urlFoto ? "block" : "none";
 
       document.getElementById("resultadoFinal").classList.add("show");
     }
@@ -481,16 +466,16 @@
         return;
       }
 
-      // O sorteio do Daniel é feito exclusivamente pela Geziana.
-      if (normalizar(nomeOriginal) === normalizar("Daniel")) {
-        msgErro.textContent = "O sorteio do Daniel será realizado pela Geziana. Peça para ela digitar o nome dela.";
+      // O sorteio da Isabela é feito exclusivamente pela Camila
+      if (normalizar(nomeOriginal) === normalizar("Isabela")) {
+        msgErro.textContent = "O sorteio da Isabela será realizado pela Camila. Peça para ela digitar o nome dela.";
         msgErro.classList.add("show");
         return;
       }
 
       let estado = carregarEstado();
 
-      // Gera e salva uma distribuição completa na primeira consulta.
+      // Gera e salva uma distribuição completa na primeira consulta
       if (!estado.distribuicaoCriada ||
           NOMES_ORIGINAIS.some(nome => !estado.sorteios[normalizar(nome)])) {
         estado = criarDistribuicao();
@@ -506,10 +491,10 @@
         return;
       }
 
-      // Somente quando Geziana digitar, revela também o resultado do Daniel.
-      if (chave === normalizar("Geziana")) {
-        const amigoDaniel = estado.sorteios[normalizar("Daniel")];
-        mostrarResultadoFinal(nomeOriginal, amigo, amigoDaniel);
+      // Somente quando Camila digitar, revela também o resultado da Isabela
+      if (chave === normalizar("Camila")) {
+        const amigoIsabela = estado.sorteios[normalizar("Isabela")];
+        mostrarResultadoFinal(nomeOriginal, amigo, amigoIsabela);
       } else {
         mostrarResultadoFinal(nomeOriginal, amigo);
       }
@@ -535,8 +520,7 @@
       document.getElementById("area-formulario").classList.remove("hidden");
       document.getElementById("subtitulo").classList.remove("hidden");
       document.getElementById("resultadoFinal").classList.remove("show");
-      document.getElementById("resultadoDaniel").classList.add("hidden");
-      document.getElementById("fotoAmigo").style.display = "none";
+      document.getElementById("resultadoIsabela").classList.add("hidden");
       document.getElementById("nome").value = "";
       document.getElementById("msgErro").classList.remove("show");
 
@@ -552,7 +536,6 @@
       document.getElementById("nome").addEventListener("keypress", (e) => {
         if (e.key === "Enter") revelar();
       });
-
     });
   </script>
 </body>
